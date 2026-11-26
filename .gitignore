@@ -1,0 +1,13 @@
+node_modules/
+dist/
+**/dist/
+**/.vite-cache/
+*.tsbuildinfo
+tools/level-editor-web/vite.config.js
+tools/level-editor-web/vite.config.d.ts
+.env
+.env.*
+!.env.example
+.dev.vars
+*.keystore
+*.jks

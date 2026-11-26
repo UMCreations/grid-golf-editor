@@ -1,0 +1,15 @@
+name = "grid-golf-level-submissions"
+main = "worker/index.ts"
+compatibility_date = "2026-10-22"
+keep_vars = true # Preserve App ID and installation ID stored in the Cloudflare dashboard.
+
+[vars]
+GITHUB_OWNER = "UMCreations"
+GITHUB_REPOSITORY = "grid-golf-levels"
+GITHUB_BASE_BRANCH = "main"
+GITHUB_APP_CLIENT_ID = "Iv23lidYwAUCFQyozHZI"
+ADMIN_CALLBACK_URL = "https://grid-golf-level-submissions.puzzlegolf-level-editor-web.workers.dev/admin/auth/callback"
+ADMIN_EDITOR_URL = "https://umcreations.github.io/grid-golf-editor/editor/"
+ADMIN_GITHUB_LOGIN = "UMCreations"
+ALLOWED_ORIGINS = "https://umcreations.github.io,http://localhost:5173,http://127.0.0.1:5173"
+ALLOWED_HOSTNAMES = "umcreations.github.io,localhost,127.0.0.1"
