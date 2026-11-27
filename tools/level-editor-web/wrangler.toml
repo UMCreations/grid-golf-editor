@@ -1,4 +1,5 @@
 name = "grid-golf-level-submissions"
+account_id = "8624c2b755e34e94591a11de1eecd115"
 main = "worker/index.ts"
 compatibility_date = "2026-10-22"
 keep_vars = true # Preserve App ID and installation ID stored in the Cloudflare dashboard.
