@@ -16,6 +16,8 @@ GitHub Actions builds the editor and publishes the home page, editor, and WebGL 
 - `VITE_LEVEL_SUBMISSION_URL`: public Cloudflare Worker `/submit` URL.
 - `VITE_TURNSTILE_SITE_KEY`: public Turnstile site key.
 
+The Pages workflow skips the build and deploy while either variable is missing, so an unconfigured push cannot replace the live site with a broken editor.
+
 These values are embedded in the browser build and are not secrets. Keep Cloudflare Worker secrets in Cloudflare's secret store.
 
 The `grid-golf-levels` repository remains the level catalog and submission review destination.
