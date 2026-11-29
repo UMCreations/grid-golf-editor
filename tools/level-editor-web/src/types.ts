@@ -2,11 +2,11 @@ export type TileType =
   | "Standard"
   | "Start"
   | "Hole"
-  | "Wall"
   | "Water"
-  | "Ice"
   | "Sand"
-  | "Boost";
+  | "Spring";
+
+export type SpringDirection = "Up" | "UpRight" | "Right" | "DownRight" | "Down" | "DownLeft" | "Left" | "UpLeft" | "Random";
 
 export type Difficulty = "Easy" | "Medium" | "Hard";
 export type GameMode = "Classic" | "Adventure";
@@ -21,6 +21,7 @@ export interface TileAuthoringDto {
   y: number;
   type: TileType;
   power: number;
+  springDirection?: SpringDirection;
 }
 
 export interface LevelMetadataDto {

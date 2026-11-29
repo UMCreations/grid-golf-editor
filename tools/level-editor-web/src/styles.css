@@ -342,11 +342,9 @@ textarea {
 .tile-standard { background: linear-gradient(180deg, #87c96b, #64aa51); }
 .tile-start { background: linear-gradient(180deg, #5fdc94, #2ba567); }
 .tile-hole { background: linear-gradient(180deg, #23352b, #0f1713); color: #f1f9f2; }
-.tile-wall { background: linear-gradient(180deg, #b8bbb9, #949998); }
 .tile-water { background: linear-gradient(180deg, #72baff, #3d81d4); color: #f5fbff; }
-.tile-ice { background: linear-gradient(180deg, #ddf5ff, #a2dcf6); }
 .tile-sand { background: linear-gradient(180deg, #ffe49b, #dfbe64); }
-.tile-boost { background: linear-gradient(180deg, #c6ffb8, #83db6c); }
+.tile-spring { background: linear-gradient(180deg, #d8f497, #84bc59); box-shadow: inset 0 0 0 3px #e7ad39; }
 
 .tile-type {
   font-size: 0.78rem;

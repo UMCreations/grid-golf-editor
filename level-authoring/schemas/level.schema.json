@@ -101,18 +101,32 @@
             "Standard",
             "Start",
             "Hole",
-            "Wall",
             "Water",
-            "Ice",
             "Sand",
-            "Boost"
+            "Spring"
           ]
         },
         "power": {
           "type": "integer",
           "minimum": 0
+        },
+        "springDirection": {
+          "type": "string",
+          "enum": ["Up", "UpRight", "Right", "DownRight", "Down", "DownLeft", "Left", "UpLeft", "Random"]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "Spring" } },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["springDirection"],
+            "properties": { "power": { "minimum": 1 } }
+          }
+        }
+      ]
     },
     "metadata": {
       "type": "object",

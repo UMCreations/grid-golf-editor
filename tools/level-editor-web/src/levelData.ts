@@ -4,6 +4,7 @@ import type {
   GridPosition,
   LevelAuthoringDto,
   TileAuthoringDto,
+  SpringDirection,
   TileType,
   ValidationResult,
 } from "./types";
@@ -14,11 +15,13 @@ export const TILE_TYPES: TileType[] = [
   "Standard",
   "Start",
   "Hole",
-  "Wall",
   "Water",
-  "Ice",
   "Sand",
-  "Boost",
+  "Spring",
+];
+
+export const SPRING_DIRECTIONS: SpringDirection[] = [
+  "Up", "UpRight", "Right", "DownRight", "Down", "DownLeft", "Left", "UpLeft", "Random",
 ];
 
 export function createEmptyLevel(width = 5, height = 5): LevelAuthoringDto {
@@ -174,6 +177,16 @@ export function validateLevel(value: unknown): ValidationResult {
       errors.push(`Hole tile at (${tile.x}, ${tile.y}) must have power 0.`);
     }
 
+    if (tile.type === "Spring") {
+      if (tile.power < 1) errors.push(`Spring tile at (${tile.x}, ${tile.y}) needs launch distance 1 or greater.`);
+      const directions = tile.springDirection === "Random" ? FIXED_SPRING_DIRECTIONS : [tile.springDirection ?? "Up"];
+      const hasInBoundsLaunch = directions.some((direction) => {
+        const vector = DIRECTION_VECTORS[direction];
+        return isWithin({ x: tile.x + vector.x * tile.power, y: tile.y + vector.y * tile.power }, level.width, level.height);
+      });
+      if (!hasInBoundsLaunch) errors.push(`Spring tile at (${tile.x}, ${tile.y}) launches out of bounds.`);
+    }
+
     if (tile.type === "Start" && (tile.x !== level.startPosition.x || tile.y !== level.startPosition.y)) {
       errors.push(`Start tile at (${tile.x}, ${tile.y}) does not match startPosition.`);
     }
@@ -190,17 +203,38 @@ export function validateLevel(value: unknown): ValidationResult {
   return { errors, warnings };
 }
 
-type SolverState = GridPosition & { modifier: number };
+type SolverState = GridPosition & {
+  modifier: number;
+  strokes: number;
+  path: GridPosition[];
+  strokeNumbers: number[];
+};
+type TileState = Pick<TileAuthoringDto, "type" | "power"> & { springDirection?: SpringDirection };
+type LandingOutcome = { position: GridPosition; modifier: number; path: GridPosition[] };
+type FixedSpringDirection = Exclude<SpringDirection, "Random">;
 
+const FIXED_SPRING_DIRECTIONS: FixedSpringDirection[] = [
+  "Up", "UpRight", "Right", "DownRight", "Down", "DownLeft", "Left", "UpLeft",
+];
 const DIRECTIONS = [
   [0, 1], [0, -1], [-1, 0], [1, 0],
   [1, 1], [1, -1], [-1, 1], [-1, -1],
 ] as const;
+const DIRECTION_VECTORS: Record<FixedSpringDirection, GridPosition> = {
+  Up: { x: 0, y: 1 },
+  UpRight: { x: 1, y: 1 },
+  Right: { x: 1, y: 0 },
+  DownRight: { x: 1, y: -1 },
+  Down: { x: 0, y: -1 },
+  DownLeft: { x: -1, y: -1 },
+  Left: { x: -1, y: 0 },
+  UpLeft: { x: -1, y: 1 },
+};
 
 // shortcut: mirrors PuzzleSolver.cs; keep transitions in sync when game movement rules change.
 function createNextStatesResolver(level: LevelAuthoringDto) {
   const tiles = new Map(level.tiles.map((tile) => [`${tile.x}:${tile.y}`, tile]));
-  const tileAt = (x: number, y: number) => {
+  const tileAt = (x: number, y: number): TileState => {
     if (x === level.holePosition.x && y === level.holePosition.y) {
       return { type: "Hole" as TileType, power: 0 };
     }
@@ -211,90 +245,105 @@ function createNextStatesResolver(level: LevelAuthoringDto) {
   };
   const inBounds = (x: number, y: number) => x >= 0 && x < level.width && y >= 0 && y < level.height;
 
+  const resolveLanding = (position: GridPosition, triggeredSprings: Set<string>, path: GridPosition[] = []): LandingOutcome[] => {
+    if (!inBounds(position.x, position.y)) return [];
+    const nextPath = [...path, position];
+    const tile = tileAt(position.x, position.y);
+    if (tile.type === "Water") return [];
+    if (tile.type === "Hole") return [{ position, modifier: 0, path: nextPath }];
+
+    if (tile.type === "Spring") {
+      const key = `${position.x}:${position.y}`;
+      if (triggeredSprings.has(key)) return [{ position, modifier: 0, path: nextPath }];
+      const activated = new Set(triggeredSprings).add(key);
+      const direction = tile.springDirection ?? "Up";
+      const options = direction === "Random" ? FIXED_SPRING_DIRECTIONS : [direction];
+      const destinations = options
+        .map((option) => {
+          const vector = DIRECTION_VECTORS[option];
+          return { x: position.x + vector.x * tile.power, y: position.y + vector.y * tile.power };
+        })
+        .filter((target) => inBounds(target.x, target.y));
+
+      if (destinations.length === 0) return [{ position, modifier: 0, path: nextPath }];
+      return destinations.flatMap((target) => resolveLanding(target, activated, nextPath));
+    }
+
+    return [{
+      position,
+      modifier: level.mode === "Adventure" && tile.type === "Sand" ? -1 : 0,
+      path: nextPath,
+    }];
+  };
+
   return (current: SolverState): SolverState[] => {
     const currentTile = tileAt(current.x, current.y);
-    if (currentTile.power <= 0) return [];
+    if (currentTile.power <= 0 || currentTile.type === "Water") return [];
     const power = Math.max(1, currentTile.power + current.modifier);
     const nextStates: SolverState[] = [];
 
     for (const [dx, dy] of DIRECTIONS) {
-      const nextX = current.x + dx * power;
-      const nextY = current.y + dy * power;
-      if (!inBounds(nextX, nextY)) continue;
-
-      let finalX = nextX;
-      let finalY = nextY;
-      let nextModifier = 0;
-      let nextTile = tileAt(nextX, nextY);
-
-      if (level.mode === "Adventure" && nextTile.type === "Ice") {
-        let safety = 100;
-        while (inBounds(finalX, finalY) && nextTile.type === "Ice" && safety-- > 0) {
-          finalX += dx * nextTile.power;
-          finalY += dy * nextTile.power;
-          if (!inBounds(finalX, finalY)) break;
-          nextTile = tileAt(finalX, finalY);
-        }
-
-        if (!inBounds(finalX, finalY)) continue;
-        if (nextTile.type === "Hole") {
-          nextModifier = 0;
-        } else if (nextTile.type === "Sand") {
-          nextModifier = -1;
-        } else if (nextTile.type === "Boost") {
-          nextModifier = 1;
-        }
-      } else if (level.mode === "Adventure" && nextTile.type === "Sand") {
-        nextModifier = -1;
-      } else if (level.mode === "Adventure" && nextTile.type === "Boost") {
-        nextModifier = 1;
+      const landing = { x: current.x + dx * power, y: current.y + dy * power };
+      for (const outcome of resolveLanding(landing, new Set())) {
+        nextStates.push({
+          ...outcome.position,
+          modifier: outcome.modifier,
+          strokes: current.strokes + 1,
+          path: [...current.path, ...outcome.path],
+          strokeNumbers: [...current.strokeNumbers, ...outcome.path.map(() => current.strokes + 1)],
+        });
       }
-
-      nextStates.push({ x: finalX, y: finalY, modifier: nextModifier });
     }
 
     return nextStates;
   };
 }
 
-export function solveLevel(level: LevelAuthoringDto): { isSolvable: boolean; shortestPathStrokes: number; shortestPath: GridPosition[] } {
+export function solveLevel(level: LevelAuthoringDto): {
+  isSolvable: boolean;
+  shortestPathStrokes: number;
+  shortestPath: GridPosition[];
+  shortestPathStrokeNumbers: number[];
+} {
   const getNextStates = createNextStatesResolver(level);
-  const start = { ...level.startPosition, modifier: 0 };
+  const start: SolverState = {
+    ...level.startPosition,
+    modifier: 0,
+    strokes: 0,
+    path: [level.startPosition],
+    strokeNumbers: [0],
+  };
   const keyOf = (state: SolverState) => `${state.x}:${state.y}:${state.modifier}`;
   const queue = [start];
-  const states = new Map([[keyOf(start), start]]);
-  const parents = new Map<string, string | null>([[keyOf(start), null]]);
+  const visited = new Set([keyOf(start)]);
 
   for (let index = 0; index < queue.length; index += 1) {
     const current = queue[index];
     if (current.x === level.holePosition.x && current.y === level.holePosition.y) {
-      const path: GridPosition[] = [];
-      let key: string | null = keyOf(current);
-      while (key !== null) {
-        const state = states.get(key)!;
-        path.push({ x: state.x, y: state.y });
-        key = parents.get(key)!;
-      }
-      path.reverse();
-      return { isSolvable: true, shortestPathStrokes: path.length - 1, shortestPath: path };
+      return {
+        isSolvable: true,
+        shortestPathStrokes: current.strokes,
+        shortestPath: current.path,
+        shortestPathStrokeNumbers: current.strokeNumbers,
+      };
     }
 
     for (const next of getNextStates(current)) {
       const key = keyOf(next);
-      if (parents.has(key)) continue;
-      states.set(key, next);
-      parents.set(key, keyOf(current));
+      if (visited.has(key)) continue;
+      visited.add(key);
       queue.push(next);
     }
   }
 
-  return { isSolvable: false, shortestPathStrokes: -1, shortestPath: [] };
+  return { isSolvable: false, shortestPathStrokes: -1, shortestPath: [], shortestPathStrokeNumbers: [] };
 }
 
 export function validatePlayableLevel(level: LevelAuthoringDto): ValidationResult & {
   solvable?: boolean;
   shortestPathStrokes?: number;
   shortestPath?: GridPosition[];
+  shortestPathStrokeNumbers?: number[];
 } {
   const validation = validateLevel(level);
   if (validation.errors.length > 0) return validation;
@@ -309,9 +358,17 @@ export function validatePlayableLevel(level: LevelAuthoringDto): ValidationResul
       errors: [...validation.errors, `Shortest route is ${solution.shortestPathStrokes} strokes, exceeding par (${level.levelPar}).`],
       solvable: false,
       shortestPathStrokes: solution.shortestPathStrokes,
+      shortestPath: solution.shortestPath,
+      shortestPathStrokeNumbers: solution.shortestPathStrokeNumbers,
     };
   }
-  return { ...validation, solvable: true, shortestPathStrokes: solution.shortestPathStrokes, shortestPath: solution.shortestPath };
+  return {
+    ...validation,
+    solvable: true,
+    shortestPathStrokes: solution.shortestPathStrokes,
+    shortestPath: solution.shortestPath,
+    shortestPathStrokeNumbers: solution.shortestPathStrokeNumbers,
+  };
 }
 
 function clampPosition(position: GridPosition, width: number, height: number): GridPosition {

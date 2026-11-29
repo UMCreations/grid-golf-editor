@@ -5,17 +5,19 @@ import {
   normalizeLevelGrid,
   normalizeSpecialTiles,
   resizeLevel,
+  SPRING_DIRECTIONS,
   TILE_TYPES,
   validateLevel,
   validatePlayableLevel,
 } from "./levelData";
-import type { Difficulty, GameMode, GridPosition, LevelAuthoringDto, TileType, ValidationResult } from "./types";
+import type { Difficulty, GameMode, GridPosition, LevelAuthoringDto, SpringDirection, TileType, ValidationResult } from "./types";
 
 type PaintMode = "tile" | "start" | "hole";
 type EditorValidation = ValidationResult & {
   solvable?: boolean;
   shortestPathStrokes?: number;
   shortestPath?: GridPosition[];
+  shortestPathStrokeNumbers?: number[];
 };
 type PendingPreview = {
   id: string;
@@ -24,6 +26,10 @@ type PendingPreview = {
   solvable: boolean | null;
   shortestPathStrokes: number | null;
   boardRenderable: boolean;
+};
+const SPRING_DIRECTION_MARKERS: Record<SpringDirection, string> = {
+  Up: "↑", UpRight: "↗", Right: "→", DownRight: "↘", Down: "↓",
+  DownLeft: "↙", Left: "←", UpLeft: "↖", Random: "Rnd",
 };
 const DRAFT_STORAGE_KEY = "puzzlegolf-level-editor-draft-v1";
 const turnstileAction = "turnstile-spin-v2";
@@ -101,6 +107,7 @@ function App() {
   const [validation, setValidation] = useState<EditorValidation | null>(null);
   const [paintType, setPaintType] = useState<TileType>("Standard");
   const [paintPower, setPaintPower] = useState(1);
+  const [paintSpringDirection, setPaintSpringDirection] = useState<SpringDirection>("Up");
   const [paintMode, setPaintMode] = useState<PaintMode>("tile");
   const [boardScale, setBoardScale] = useState(1);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -127,12 +134,16 @@ function App() {
   const selectedTile = useMemo(() => getTile(level, level.startPosition), [level]);
   const routeSteps = useMemo(() => {
     const steps = new Map<string, number[]>();
-    validation?.shortestPath?.forEach(({ x, y }, index) => {
+    const shortestPath = validation?.shortestPath;
+    const strokeNumbers = validation?.shortestPathStrokeNumbers;
+    shortestPath?.forEach(({ x, y }, index) => {
+      const strokeNumber = strokeNumbers?.[index] ?? index + 1;
+      if (strokeNumber === 0) return;
       const key = `${x}:${y}`;
-      steps.set(key, [...(steps.get(key) ?? []), index + 1]);
+      steps.set(key, [...(steps.get(key) ?? []), strokeNumber]);
     });
     return steps;
-  }, [validation?.shortestPath]);
+  }, [validation?.shortestPath, validation?.shortestPathStrokeNumbers]);
   const tileSize = Math.max(
     44,
     Math.min(72 * boardScale, ((gridShellWidth - (level.width - 1) * 8) / level.width) * boardScale),
@@ -282,7 +293,8 @@ function App() {
         return {
           ...tile,
           type: paintType,
-          power: paintType === "Hole" ? 0 : Math.max(0, paintPower),
+          power: paintType === "Hole" ? 0 : Math.max(paintType === "Spring" ? 1 : 0, paintPower),
+          springDirection: paintType === "Spring" ? paintSpringDirection : undefined,
         };
       });
 
@@ -603,8 +615,13 @@ function App() {
                       {[...reviewLevel.tiles]
                         .sort((a, b) => (b.y - a.y) || (a.x - b.x))
                         .map((tile) => (
-                          <div key={`${tile.x}-${tile.y}`} className={`tile review-tile tile-${tile.type.toLowerCase()}`}>
-                            <span className="tile-type">{tile.type.slice(0, 1)}</span>
+                          <div
+                            key={`${tile.x}-${tile.y}`}
+                            className={`tile review-tile tile-${tile.type.toLowerCase()}`}
+                            aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
+                            title={tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : undefined}
+                          >
+                            <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
                             <strong>{tile.power}</strong>
                             <small>{tile.x},{tile.y}</small>
                           </div>
@@ -817,7 +834,11 @@ function App() {
                 <span>Type</span>
                 <select
                   value={paintType}
-                  onChange={(event) => setPaintType(event.target.value as TileType)}
+                  onChange={(event) => {
+                    const type = event.target.value as TileType;
+                    setPaintType(type);
+                    if (type === "Spring") setPaintPower((power) => Math.max(1, power));
+                  }}
                   disabled={paintMode !== "tile"}
                 >
                   {TILE_TYPES.map((type) => (
@@ -828,15 +849,27 @@ function App() {
                 </select>
               </label>
               <label>
-                <span>Power</span>
+                <span>{paintType === "Spring" ? "Launch distance" : "Power"}</span>
                 <input
                   type="number"
-                  min={0}
+                  min={paintType === "Spring" ? 1 : 0}
                   value={paintPower}
-                  onChange={(event) => setPaintPower(Math.max(0, Number(event.target.value) || 0))}
+                  onChange={(event) => setPaintPower(Math.max(paintType === "Spring" ? 1 : 0, Number(event.target.value) || 0))}
                   disabled={paintMode !== "tile"}
                 />
               </label>
+              {paintType === "Spring" && (
+                <label>
+                  <span>Launch direction</span>
+                  <select
+                    value={paintSpringDirection}
+                    onChange={(event) => setPaintSpringDirection(event.target.value as SpringDirection)}
+                    disabled={paintMode !== "tile"}
+                  >
+                    {SPRING_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{direction}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
           </div>
 
@@ -857,12 +890,12 @@ function App() {
                     <button
                       key={`${tile.x}-${tile.y}`}
                       className={`tile tile-${tile.type.toLowerCase()}${tileSize < 56 ? " tile-compact" : ""}${steps.length ? " tile-on-route" : ""}`}
-                      aria-label={`${tile.type} tile, power ${tile.power}, at ${tile.x}, ${tile.y}`}
+                      aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
                       onClick={() => updateTile(tile.x, tile.y)}
                       style={{ width: `${tileSize}px`, height: `${tileSize}px` }}
                     >
                       {steps.length > 0 && <span className="route-marker" aria-hidden="true">{steps.join("/")}</span>}
-                      <span className="tile-type">{tile.type.slice(0, 1)}</span>
+                      <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
                       <strong>{tile.power}</strong>
                       <small>
                         {tile.x},{tile.y}
@@ -896,7 +929,7 @@ function App() {
           </div>
           {validation?.shortestPath && (
             <p className="route-controls" aria-label="Shortest valid route preview">
-              Shortest route shown on board · {validation.shortestPathStrokes} strokes · numbered tiles show move order.
+              Shortest route shown on board · {validation.shortestPathStrokes} strokes · numbers show shot order, including Spring launches.
             </p>
           )}
 
