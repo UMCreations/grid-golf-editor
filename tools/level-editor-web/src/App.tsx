@@ -517,13 +517,13 @@ function App() {
   return (
     <main className="app-shell">
       <section className="hero">
-        <div>
-          <p className="eyebrow">PuzzleGolf Team Tool</p>
+        <div className="hero-intro">
+          <p className="eyebrow">PuzzleGolf · Course design</p>
           <h1>Level Editor</h1>
           <p className="lede">
             Build handcrafted levels in the browser, export JSON, and import into Unity.
           </p>
-          <p className="draft-status" role="status" aria-live="polite">{draftStatus}</p>
+          <p className={`draft-status${hasDraft ? " has-draft" : ""}`} role="status" aria-live="polite">{draftStatus}</p>
           {notice && (
             <p className={`draft-notice ${noticeIsError ? "is-error" : ""}`} role="status" aria-live="polite">
               {notice}
@@ -674,8 +674,11 @@ function App() {
       )}
 
       <section className="workspace">
-        <aside className="panel">
-          <h2>Level</h2>
+        <aside className="panel level-panel">
+          <div className="section-heading">
+            <p className="eyebrow">01 / Course</p>
+            <h2>Level details</h2>
+          </div>
           <label>
             <span>ID</span>
             <input
@@ -794,22 +797,32 @@ function App() {
         </aside>
 
         <section className="editor">
+          <div className="editor-heading">
+            <div>
+              <p className="eyebrow">02 / Layout</p>
+              <h2>Course grid</h2>
+            </div>
+            <span className="board-measure">{level.width} × {level.height}<small>PAR {level.levelPar}</small></span>
+          </div>
           <div className="toolbar">
-            <div className="paint-group">
+            <div className="paint-group" role="group" aria-label="Board editing mode">
               <button
                 className={paintMode === "tile" ? "active" : ""}
+                aria-pressed={paintMode === "tile"}
                 onClick={() => setPaintMode("tile")}
               >
                 Paint Tiles
               </button>
               <button
                 className={paintMode === "start" ? "active" : ""}
+                aria-pressed={paintMode === "start"}
                 onClick={() => setPaintMode("start")}
               >
                 Place Start
               </button>
               <button
                 className={paintMode === "hole" ? "active" : ""}
+                aria-pressed={paintMode === "hole"}
                 onClick={() => setPaintMode("hole")}
               >
                 Place Hole
@@ -873,43 +886,50 @@ function App() {
             </div>
           </div>
 
-          <div className="grid-shell" ref={gridShellRef}>
-            <div
-              className="grid"
-              style={{
-                gridTemplateColumns: `repeat(${level.width}, ${tileSize}px)`,
-                gridAutoRows: `${tileSize}px`,
-                width: "fit-content",
-              }}
-            >
-              {[...level.tiles]
-                .sort((a, b) => (b.y - a.y) || (a.x - b.x))
-                .map((tile) => {
-                  const steps = routeSteps.get(`${tile.x}:${tile.y}`) ?? [];
-                  return (
-                    <button
-                      key={`${tile.x}-${tile.y}`}
-                      className={`tile tile-${tile.type.toLowerCase()}${tileSize < 56 ? " tile-compact" : ""}${steps.length ? " tile-on-route" : ""}`}
-                      aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
-                      onClick={() => updateTile(tile.x, tile.y)}
-                      style={{ width: `${tileSize}px`, height: `${tileSize}px` }}
-                    >
-                      {steps.length > 0 && <span className="route-marker" aria-hidden="true">{steps.join("/")}</span>}
-                      <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
-                      <strong>{tile.power}</strong>
-                      <small>
-                        {tile.x},{tile.y}
-                      </small>
-                    </button>
-                  );
-                })}
+          <div className="board-stage">
+            <div className="board-caption">
+              <span>Select a tile to place the chosen tool</span>
+              <span>{level.tiles.length} squares</span>
+            </div>
+            <div className="grid-shell" ref={gridShellRef}>
+              <div
+                className="grid"
+                style={{
+                  gridTemplateColumns: `repeat(${level.width}, ${tileSize}px)`,
+                  gridAutoRows: `${tileSize}px`,
+                  width: "fit-content",
+                }}
+              >
+                {[...level.tiles]
+                  .sort((a, b) => (b.y - a.y) || (a.x - b.x))
+                  .map((tile) => {
+                    const steps = routeSteps.get(`${tile.x}:${tile.y}`) ?? [];
+                    return (
+                      <button
+                        key={`${tile.x}-${tile.y}`}
+                        className={`tile tile-${tile.type.toLowerCase()}${tileSize < 56 ? " tile-compact" : ""}${steps.length ? " tile-on-route" : ""}`}
+                        aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
+                        onClick={() => updateTile(tile.x, tile.y)}
+                        style={{ width: `${tileSize}px`, height: `${tileSize}px` }}
+                      >
+                        {steps.length > 0 && <span className="route-marker" aria-hidden="true">{steps.join("/")}</span>}
+                        <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
+                        <strong>{tile.power}</strong>
+                        <small>{tile.x},{tile.y}</small>
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </div>
         </section>
 
-        <aside className="panel">
+        <aside className="panel validation-panel">
           <div className="validation-header">
-            <h2>Validation</h2>
+            <div>
+              <p className="eyebrow">03 / Review</p>
+              <h2>Validation</h2>
+            </div>
             <button className="validate-button" onClick={handleValidate}>Validate Level</button>
           </div>
           <div className="status-strip" role="status" aria-live="polite">
