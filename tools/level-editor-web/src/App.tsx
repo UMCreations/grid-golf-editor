@@ -11,8 +11,13 @@ import {
   validatePlayableLevel,
 } from "./levelData";
 import type { Difficulty, GameMode, GridPosition, LevelAuthoringDto, SpringDirection, TileType, ValidationResult } from "./types";
+import standardTileArt from "./assets/tiles/standard.png";
+import startTileArt from "./assets/tiles/start.png";
+import holeTileArt from "./assets/tiles/hole.png";
+import waterTileArt from "./assets/tiles/water.png";
+import sandTileArt from "./assets/tiles/sand.png";
+import springTileArt from "./assets/tiles/spring-sheet.png";
 
-type PaintMode = "tile" | "start" | "hole";
 type EditorValidation = ValidationResult & {
   solvable?: boolean;
   shortestPathStrokes?: number;
@@ -27,10 +32,27 @@ type PendingPreview = {
   shortestPathStrokes: number | null;
   boardRenderable: boolean;
 };
-const SPRING_DIRECTION_MARKERS: Record<SpringDirection, string> = {
-  Up: "↑", UpRight: "↗", Right: "→", DownRight: "↘", Down: "↓",
-  DownLeft: "↙", Left: "←", UpLeft: "↖", Random: "Rnd",
+const TILE_ART: Record<TileType, string> = {
+  Standard: standardTileArt,
+  Start: startTileArt,
+  Hole: holeTileArt,
+  Water: waterTileArt,
+  Sand: sandTileArt,
+  Spring: springTileArt,
 };
+const TILE_MECHANICS: Record<TileType, string> = {
+  Standard: "The ball moves the number of spaces shown in the direction you choose.",
+  Start: "Starting position. Its power sets the distance of your first shot.",
+  Hole: "Goal tile. Landing here completes the level.",
+  Water: "Dead trap. Landing here ends the game; you cannot take another shot.",
+  Sand: "In Adventure mode, landing here reduces the next shot's power by 1 (minimum 1).",
+  Spring: "Landing here auto-launches the ball by this distance in its configured direction. Random direction chooses a valid in-bounds path.",
+};
+function powerTextColor(power: number) {
+  if (power === 1) return "#f7fa3a";
+  if (power === 2) return "#5dd4ff";
+  return "#ffffff";
+}
 const DRAFT_STORAGE_KEY = "puzzlegolf-level-editor-draft-v1";
 const turnstileAction = "turnstile-spin-v2";
 let turnstileScriptPromise: Promise<void> | null = null;
@@ -108,7 +130,7 @@ function App() {
   const [paintType, setPaintType] = useState<TileType>("Standard");
   const [paintPower, setPaintPower] = useState(1);
   const [paintSpringDirection, setPaintSpringDirection] = useState<SpringDirection>("Up");
-  const [paintMode, setPaintMode] = useState<PaintMode>("tile");
+  const [infoTileType, setInfoTileType] = useState<TileType | null>(null);
   const [boardScale, setBoardScale] = useState(1);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileError, setTurnstileError] = useState("");
@@ -124,6 +146,9 @@ function App() {
   const [isPublishingPending, setIsPublishingPending] = useState(false);
   const [reviewRefresh, setReviewRefresh] = useState(0);
   const gridShellRef = useRef<HTMLDivElement>(null);
+  const tileInfoDialogRef = useRef<HTMLDialogElement>(null);
+  const tileInfoHoldTimerRef = useRef<number | null>(null);
+  const tileInfoHoldTriggeredRef = useRef(false);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetRef = useRef<string | null>(null);
   const [gridShellWidth, setGridShellWidth] = useState(0);
@@ -227,6 +252,11 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const dialog = tileInfoDialogRef.current;
+    if (infoTileType && dialog && !dialog.open) dialog.showModal();
+  }, [infoTileType]);
+
+  useEffect(() => {
     if (!turnstileSiteKey || !turnstileContainerRef.current) return;
     let disposed = false;
 
@@ -271,22 +301,28 @@ function App() {
     setValidation(validatePlayableLevel(level));
   }
 
+  function selectTileType(type: TileType) {
+    setPaintType(type);
+    if (type === "Spring") setPaintPower((power) => Math.max(1, power));
+  }
+
+  function startTileInfoHold(type: TileType) {
+    if (tileInfoHoldTimerRef.current !== null) window.clearTimeout(tileInfoHoldTimerRef.current);
+    tileInfoHoldTriggeredRef.current = false;
+    tileInfoHoldTimerRef.current = window.setTimeout(() => {
+      tileInfoHoldTriggeredRef.current = true;
+      setInfoTileType(type);
+      tileInfoHoldTimerRef.current = null;
+    }, 550);
+  }
+
+  function stopTileInfoHold() {
+    if (tileInfoHoldTimerRef.current !== null) window.clearTimeout(tileInfoHoldTimerRef.current);
+    tileInfoHoldTimerRef.current = null;
+  }
+
   function updateTile(x: number, y: number) {
     updateLevel((current) => {
-      if (paintMode === "start") {
-        return normalizeSpecialTiles({
-          ...current,
-          startPosition: { x, y },
-        });
-      }
-
-      if (paintMode === "hole") {
-        return normalizeSpecialTiles({
-          ...current,
-          holePosition: { x, y },
-        });
-      }
-
       const nextTiles = current.tiles.map((tile) => {
         if (tile.x !== x || tile.y !== y) return tile;
 
@@ -619,10 +655,16 @@ function App() {
                             key={`${tile.x}-${tile.y}`}
                             className={`tile review-tile tile-${tile.type.toLowerCase()}`}
                             aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
-                            title={tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : undefined}
+                            title={TILE_MECHANICS[tile.type]}
                           >
-                            <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
-                            <strong>{tile.power}</strong>
+                            <span
+                              className={`tile-art tile-art-${tile.type.toLowerCase()}`}
+                              style={{ backgroundImage: `url("${TILE_ART[tile.type]}")` }}
+                              aria-hidden="true"
+                            />
+                            {tile.type !== "Hole" && tile.type !== "Water" && (
+                              <strong style={{ color: powerTextColor(tile.power) }}>{tile.power}</strong>
+                            )}
                             <small>{tile.x},{tile.y}</small>
                           </div>
                         ))}
@@ -805,29 +847,48 @@ function App() {
             <span className="board-measure">{level.width} × {level.height}<small>PAR {level.levelPar}</small></span>
           </div>
           <div className="toolbar">
-            <div className="paint-group" role="group" aria-label="Board editing mode">
-              <button
-                className={paintMode === "tile" ? "active" : ""}
-                aria-pressed={paintMode === "tile"}
-                onClick={() => setPaintMode("tile")}
-              >
-                Paint Tiles
-              </button>
-              <button
-                className={paintMode === "start" ? "active" : ""}
-                aria-pressed={paintMode === "start"}
-                onClick={() => setPaintMode("start")}
-              >
-                Place Start
-              </button>
-              <button
-                className={paintMode === "hole" ? "active" : ""}
-                aria-pressed={paintMode === "hole"}
-                onClick={() => setPaintMode("hole")}
-              >
-                Place Hole
-              </button>
-              <button onClick={handleRandomFill}>Random Fill</button>
+            <div className="tile-picker-block">
+              <div className="tile-picker-heading">
+                <span>Tile type</span>
+                <small>Hold a tile to see how it works</small>
+              </div>
+              <div className="tile-picker" role="group" aria-label="Choose tile type">
+                {TILE_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={`tile-choice${paintType === type ? " selected" : ""}`}
+                    aria-pressed={paintType === type}
+                    aria-label={`${type}. ${TILE_MECHANICS[type]}`}
+                    title={`${type}: ${TILE_MECHANICS[type]}`}
+                    onPointerDown={() => startTileInfoHold(type)}
+                    onPointerUp={stopTileInfoHold}
+                    onPointerLeave={stopTileInfoHold}
+                    onPointerCancel={stopTileInfoHold}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      stopTileInfoHold();
+                      tileInfoHoldTriggeredRef.current = true;
+                      setInfoTileType(type);
+                    }}
+                    onClick={() => {
+                      stopTileInfoHold();
+                      if (tileInfoHoldTriggeredRef.current) {
+                        tileInfoHoldTriggeredRef.current = false;
+                        return;
+                      }
+                      selectTileType(type);
+                    }}
+                  >
+                    <span
+                      className={`tile-choice-art tile-art-${type.toLowerCase()}`}
+                      style={{ backgroundImage: `url("${TILE_ART[type]}")` }}
+                      aria-hidden="true"
+                    />
+                    <span className="tile-choice-label">{type}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="paint-settings">
@@ -843,47 +904,30 @@ function App() {
                 />
                 <strong>{Math.round(boardScale * 100)}%</strong>
               </label>
-              <label>
-                <span>Type</span>
-                <select
-                  value={paintType}
-                  onChange={(event) => {
-                    const type = event.target.value as TileType;
-                    setPaintType(type);
-                    if (type === "Spring") setPaintPower((power) => Math.max(1, power));
-                  }}
-                  disabled={paintMode !== "tile"}
-                >
-                  {TILE_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>{paintType === "Spring" ? "Launch distance" : "Power"}</span>
-                <input
-                  type="number"
-                  min={paintType === "Spring" ? 1 : 0}
-                  value={paintPower}
-                  onChange={(event) => setPaintPower(Math.max(paintType === "Spring" ? 1 : 0, Number(event.target.value) || 0))}
-                  disabled={paintMode !== "tile"}
-                />
-              </label>
+              {paintType !== "Hole" && paintType !== "Water" && (
+                <label>
+                  <span>{paintType === "Spring" ? "Launch distance" : "Power"}</span>
+                  <input
+                    type="number"
+                    min={paintType === "Spring" ? 1 : 0}
+                    value={paintPower}
+                    onChange={(event) => setPaintPower(Math.max(paintType === "Spring" ? 1 : 0, Number(event.target.value) || 0))}
+                  />
+                </label>
+              )}
               {paintType === "Spring" && (
                 <label>
                   <span>Launch direction</span>
                   <select
                     value={paintSpringDirection}
                     onChange={(event) => setPaintSpringDirection(event.target.value as SpringDirection)}
-                    disabled={paintMode !== "tile"}
                   >
                     {SPRING_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{direction}</option>)}
                   </select>
                 </label>
               )}
             </div>
+            <button className="random-fill-button" type="button" onClick={handleRandomFill}>Random fill</button>
           </div>
 
           <div className="board-stage">
@@ -909,12 +953,19 @@ function App() {
                         key={`${tile.x}-${tile.y}`}
                         className={`tile tile-${tile.type.toLowerCase()}${tileSize < 56 ? " tile-compact" : ""}${steps.length ? " tile-on-route" : ""}`}
                         aria-label={`${tile.type} tile, ${tile.type === "Spring" ? `${tile.springDirection ?? "Up"} launch, distance ${tile.power}` : `power ${tile.power}`}, at ${tile.x}, ${tile.y}`}
+                        title={TILE_MECHANICS[tile.type]}
                         onClick={() => updateTile(tile.x, tile.y)}
                         style={{ width: `${tileSize}px`, height: `${tileSize}px` }}
                       >
                         {steps.length > 0 && <span className="route-marker" aria-hidden="true">{steps.join("/")}</span>}
-                        <span className="tile-type">{tile.type === "Spring" ? `Sp ${SPRING_DIRECTION_MARKERS[tile.springDirection ?? "Up"]}` : tile.type.slice(0, 1)}</span>
-                        <strong>{tile.power}</strong>
+                        <span
+                          className={`tile-art tile-art-${tile.type.toLowerCase()}`}
+                          style={{ backgroundImage: `url("${TILE_ART[tile.type]}")` }}
+                          aria-hidden="true"
+                        />
+                        {tile.type !== "Hole" && tile.type !== "Water" && (
+                          <strong style={{ color: powerTextColor(tile.power) }}>{tile.power}</strong>
+                        )}
                         <small>{tile.x},{tile.y}</small>
                       </button>
                     );
@@ -1021,6 +1072,31 @@ function App() {
           </div>
         </aside>
       </section>
+      {infoTileType && (
+        <dialog
+          ref={tileInfoDialogRef}
+          className="tile-info-dialog"
+          aria-labelledby="tile-info-title"
+          onClose={() => setInfoTileType(null)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) tileInfoDialogRef.current?.close();
+          }}
+        >
+          <div className="tile-info-heading">
+            <span
+              className={`tile-info-art tile-art-${infoTileType.toLowerCase()}`}
+              style={{ backgroundImage: `url("${TILE_ART[infoTileType]}")` }}
+              aria-hidden="true"
+            />
+            <div>
+              <p className="eyebrow">Tile mechanics</p>
+              <h2 id="tile-info-title">{infoTileType}</h2>
+            </div>
+            <button type="button" onClick={() => tileInfoDialogRef.current?.close()}>Close</button>
+          </div>
+          <p>{TILE_MECHANICS[infoTileType]}</p>
+        </dialog>
+      )}
     </main>
   );
 }
