@@ -468,6 +468,33 @@ button:disabled {
   margin: 0;
 }
 
+.direction-select-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 6px;
+}
+
+.paint-settings .direction-select-row select {
+  min-width: 0;
+  padding-inline: 7px;
+  font-size: 0.78rem;
+}
+
+.direction-preview {
+  display: grid;
+  width: 38px;
+  min-height: 44px;
+  place-items: center;
+  border: 1px solid #c7cbb9;
+  border-radius: 7px;
+  background: #e9efdc;
+  color: var(--forest);
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .scale-control input[type="range"] {
   min-height: 26px;
   padding: 0;

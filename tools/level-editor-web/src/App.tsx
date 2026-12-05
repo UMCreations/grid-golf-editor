@@ -48,6 +48,17 @@ const TILE_MECHANICS: Record<TileType, string> = {
   Sand: "In Adventure mode, landing here reduces the next shot's power by 1 (minimum 1).",
   Spring: "Landing here auto-launches the ball by this distance in its configured direction. Random direction chooses a valid in-bounds path.",
 };
+const SPRING_DIRECTION_LABELS: Record<SpringDirection, string> = {
+  Up: "↑ Up",
+  UpRight: "↗ Up right",
+  Right: "→ Right",
+  DownRight: "↘ Down right",
+  Down: "↓ Down",
+  DownLeft: "↙ Down left",
+  Left: "← Left",
+  UpLeft: "↖ Up left",
+  Random: "✥ Random",
+};
 function powerTextColor(power: number) {
   if (power === 1) return "#f7fa3a";
   if (power === 2) return "#5dd4ff";
@@ -128,7 +139,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [validation, setValidation] = useState<EditorValidation | null>(null);
   const [paintType, setPaintType] = useState<TileType>("Standard");
-  const [paintPower, setPaintPower] = useState(1);
+  const [paintPower, setPaintPower] = useState("1");
   const [paintSpringDirection, setPaintSpringDirection] = useState<SpringDirection>("Up");
   const [infoTileType, setInfoTileType] = useState<TileType | null>(null);
   const [boardScale, setBoardScale] = useState(1);
@@ -302,8 +313,10 @@ function App() {
   }
 
   function selectTileType(type: TileType) {
+    if (type === "Spring" && paintType !== "Spring") {
+      setPaintPower((power) => String(Math.max(1, Number(power) || 0)));
+    }
     setPaintType(type);
-    if (type === "Spring") setPaintPower((power) => Math.max(1, power));
   }
 
   function startTileInfoHold(type: TileType) {
@@ -329,7 +342,7 @@ function App() {
         return {
           ...tile,
           type: paintType,
-          power: paintType === "Hole" ? 0 : Math.max(paintType === "Spring" ? 1 : 0, paintPower),
+          power: paintType === "Hole" ? 0 : Math.max(paintType === "Spring" ? 1 : 0, Number(paintPower) || 0),
           springDirection: paintType === "Spring" ? paintSpringDirection : undefined,
         };
       });
@@ -911,19 +924,26 @@ function App() {
                     type="number"
                     min={paintType === "Spring" ? 1 : 0}
                     value={paintPower}
-                    onChange={(event) => setPaintPower(Math.max(paintType === "Spring" ? 1 : 0, Number(event.target.value) || 0))}
+                    onChange={(event) => setPaintPower(event.target.value)}
                   />
                 </label>
               )}
               {paintType === "Spring" && (
-                <label>
+                <label className="direction-control">
                   <span>Launch direction</span>
-                  <select
-                    value={paintSpringDirection}
-                    onChange={(event) => setPaintSpringDirection(event.target.value as SpringDirection)}
-                  >
-                    {SPRING_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{direction}</option>)}
-                  </select>
+                  <div className="direction-select-row">
+                    <select
+                      value={paintSpringDirection}
+                      onChange={(event) => setPaintSpringDirection(event.target.value as SpringDirection)}
+                    >
+                      {SPRING_DIRECTIONS.map((direction) => (
+                        <option key={direction} value={direction}>{SPRING_DIRECTION_LABELS[direction]}</option>
+                      ))}
+                    </select>
+                    <span className="direction-preview" aria-hidden="true" title={SPRING_DIRECTION_LABELS[paintSpringDirection]}>
+                      {SPRING_DIRECTION_LABELS[paintSpringDirection].split(" ")[0]}
+                    </span>
+                  </div>
                 </label>
               )}
             </div>
